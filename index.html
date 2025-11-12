@@ -1,0 +1,372 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>Work Hours Calendar v15 — Google Sync Edition (Fixed)</title>
+
+<!--
+  calendar_office_v15_fixed.html
+  Final optimized, readable build. Firebase config embedded per user request.
+  Firestore security rules (paste into Firebase Console -> Firestore -> Rules):
+  rules_version = '2';
+  service cloud.firestore {
+    match /databases/{database}/documents {
+      match /users/{userId} {
+        allow read, write: if request.auth != null && request.auth.uid == userId;
+      }
+    }
+  }
+-->
+
+<!-- Firebase SDKs (module) -->
+<script type="module" src="https://www.gstatic.com/firebasejs/10.14.0/firebase-app.js"></script>
+<script type="module" src="https://www.gstatic.com/firebasejs/10.14.0/firebase-auth.js"></script>
+<script type="module" src="https://www.gstatic.com/firebasejs/10.14.0/firebase-firestore.js"></script>
+
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Segoe+UI+Variable:wght@300;400;600;700&display=swap">
+<style>
+:root{--blue:#0078D4;--dark-bg:#1E1E1E;--dark-panel:#2B2B2B;--yellow:#F9D423;--green-soft:#9ADCA4;--blue-soft:#A8C9FF;--soft-red:#F6A6A6;--bright-red:#FF3B30}
+*{box-sizing:border-box}
+body{font-family:"Segoe UI Variable","Segoe UI",system-ui,-apple-system,Roboto,Arial;margin:0;padding:0;background:#f3f6fb;color:#111;transition:background .25s,color .25s}
+body.dark{background:var(--dark-bg);color:#fff}
+.ribbon{display:flex;justify-content:space-between;align-items:center;padding:8px 18px;background:var(--blue);color:#fff;box-shadow:0 2px 8px rgba(0,0,0,.18);position:sticky;top:0;z-index:1000}
+.ribbon-left{display:flex;align-items:center}
+.ribbon button{background:transparent;color:#fff;border:none;border-radius:6px;padding:8px 14px;margin-right:8px;cursor:pointer;font-size:15px}
+.ribbon button.active{background:#fff;color:var(--blue);font-weight:700;box-shadow:0 2px 6px rgba(0,0,0,.12)}
+.profile-avatar{width:36px;height:36px;border-radius:50%;overflow:hidden;border:2px solid transparent;cursor:pointer;margin-left:8px;display:inline-block}
+.profile-avatar img{width:100%;height:100%;object-fit:cover;display:block}
+.profile-avatar:hover{transform:scale(1.03);transition:transform .18s}
+h1{margin:14px 0;text-align:center;color:var(--blue);font-weight:600}
+body.dark h1{color:#90caf9}
+.container{max-width:1200px;margin:0 auto;padding:0 16px 80px}
+.months-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:18px;margin:18px 0}
+.month{background:#fff;border-radius:10px;overflow:hidden;transition:background .2s}
+body.dark .month{background:var(--dark-panel);color:#fff}
+.month-header{background:var(--blue);color:#fff;padding:12px;text-align:center;font-weight:700;cursor:pointer}
+.calendar{display:none;padding:12px}
+.calendar.open{display:block}
+.weekdays{display:grid;grid-template-columns:repeat(7,1fr);font-weight:700;text-align:center;color:#444;margin-bottom:8px}
+body.dark .weekdays{color:#d7e9ff}
+.days{display:grid;grid-template-columns:repeat(7,1fr);gap:6px}
+.day{padding:10px;background:#fff;border:1px solid #e6e6e6;border-radius:6px;text-align:center;cursor:pointer;color:#000;transition:transform .3s,box-shadow .3s,background .2s}
+body.dark .day{background:#3a3a3a;border-color:#444;color:#000}
+.day.empty{background:transparent;border:none;cursor:default}
+.total{font-weight:700;text-align:center;margin:10px 0;display:none}
+.calendar.open + .total{display:block}
+.day.work-green{background:var(--green-soft)}
+.day.work-blue{background:var(--blue-soft)}
+.day.work-softred{background:var(--soft-red)}
+.day.off{background:var(--bright-red);color:#fff}
+.today{outline:4px solid var(--yellow);box-shadow:0 8px 24px rgba(249,212,35,.22);border-radius:6px}
+.day.work-green:hover,.day.work-blue:hover,.day.off:hover,.day.work-softred:hover{transform:scale(1.05);box-shadow:0 8px 20px rgba(0,120,212,.12);transition:transform .3s cubic-bezier(.2,.8,.2,1),box-shadow .3s}
+.modal{display:none;position:fixed;inset:0;background:rgba(0,0,0,.45);justify-content:center;align-items:center;z-index:2000}
+.modal.show{display:flex}
+@keyframes fadeScaleIn{from{opacity:0;transform:scale(.96);}to{opacity:1;transform:scale(1);}}
+.modal-content{background:#fff;padding:18px;border-radius:10px;min-width:360px;width:360px;max-width:90vw;min-height:320px;box-shadow:0 8px 20px rgba(0,0,0,.3);overflow:hidden}
+.modal.show .modal-content{animation:fadeScaleIn .18s ease-out both}
+body.dark .modal-content{background:var(--dark-panel);color:#fff}
+.modal-content h3{margin:0 0 8px 0}
+.modal-content label{display:block;margin-top:10px;font-weight:600}
+.modal-content input[type="time"], .modal-content input[type="number"], .modal-content select{width:100%;padding:8px;margin-top:6px;border-radius:6px;border:1px solid #999;background:transparent;color:inherit}
+.modal-actions{display:flex;gap:8px;justify-content:flex-end;margin-top:14px}
+button.btn{background:var(--blue);color:#fff;border:none;border-radius:6px;padding:8px 12px;cursor:pointer}
+button.btn.ghost{background:transparent;border:1px solid var(--blue);color:var(--blue)}
+.switch{position:relative;display:inline-block;width:46px;height:24px}
+.switch input{opacity:0;width:0;height:0}
+.slider{position:absolute;cursor:pointer;top:0;left:0;right:0;bottom:0;background:#cfcfcf;transition:.3s;border-radius:24px}
+.slider:before{position:absolute;content:"";height:18px;width:18px;left:3px;bottom:3px;background:white;transition:.3s;border-radius:50%}
+.switch input:checked + .slider{background:#16a34a}
+.switch input:checked + .slider:before{transform:translateX(22px)}
+.tooltip-bubble{position:absolute;z-index:2500;min-width:160px;padding:10px;border-radius:8px;box-shadow:0 8px 24px rgba(0,0,0,.25);opacity:0;pointer-events:none;transform:translateY(6px);transition:opacity .22s ease,transform .28s cubic-bezier(.2,.8,.2,1);background:rgba(50,50,50,.95);color:#fff;font-size:13px;line-height:1.2}
+body.dark .tooltip-bubble{background:rgba(230,230,230,.95);color:#111}
+.tooltip-bubble.show{opacity:1;transform:translateY(0)}
+.toast{position:fixed;right:20px;bottom:20px;z-index:4000;display:flex;align-items:center;gap:10px;padding:10px 14px;border-radius:10px;box-shadow:0 10px 30px rgba(0,0,0,.3);opacity:0;transform:translateY(8px);transition:opacity .28s ease,transform .32s cubic-bezier(.2,.8,.2,1);backdrop-filter: blur(6px)}
+.toast.show{opacity:1;transform:translateY(0)}
+.toast .icon{font-size:18px}
+.toast.light{background:rgba(255,255,255,0.85);color:#111}
+.toast.dark{background:rgba(20,20,20,0.85);color:#fff}
+#chartCard{background:#fff;border-radius:10px;padding:12px;box-shadow:0 6px 18px rgba(0,0,0,.06);max-width:980px;margin:0 auto}
+body.dark #chartCard{background:var(--dark-panel)}
+.summary-line{font-style:italic;color:#6b7280;margin-top:8px;text-align:center}
+body.dark .summary-line{color:#9aaed3}
+.toast .text{font-weight:600}
+@media (max-width:600px){.modal-content{width:92vw;min-width:unset}.ribbon button{padding:8px 10px;font-size:14px}}
+</style>
+</head>
+<body>
+<div class="ribbon">
+  <div class="ribbon-left">
+    <button id="dashboardBtn">📊 Dashboard</button>
+    <button id="year2025Btn" class="active" data-year="2025">📅 2025</button>
+    <button id="year2026Btn" data-year="2026">📅 2026</button>
+  </div>
+  <div style="display:flex;align-items:center">
+    <button id="settingsBtn">⚙️ Settings</button>
+    <div id="authArea" style="display:inline-flex;align-items:center;margin-left:8px">
+      <button id="loginBtn" class="ribbon-login" style="background:transparent;border:none;color:#fff;padding:6px 10px;border-radius:6px;cursor:pointer">🔑 Sign in with Google</button>
+      <div id="avatarWrap" style="display:none">
+        <div id="avatar" class="profile-avatar" title=""></div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<h1>Work Hours Calendar</h1>
+<div class="container">
+  <div id="dashboard" style="display:none">
+    <h2 style="text-align:center">Dashboard</h2>
+    <div style="display:flex;gap:10px;justify-content:center;align-items:center;margin-bottom:12px">
+      <label for="chartType">Chart</label>
+      <select id="chartType"><option value="hours">Hours per Month</option><option value="days">Worked vs Off Days</option><option value="money">Earnings per Month</option></select>
+      <label for="chartYear">Year</label>
+      <select id="chartYear"><option value="2025">2025</option><option value="2026">2026</option></select>
+      <button id="backBtn" class="btn ghost">Back to Calendar</button>
+    </div>
+    <div id="chartCard"><canvas id="chartArea"></canvas></div>
+  </div>
+
+  <div id="cal2025" class="year-container" data-year="2025">
+    <h2 style="text-align:center">Year 2025</h2>
+    <div class="months-grid" id="monthsGrid2025"></div>
+  </div>
+
+  <div id="cal2026" class="year-container" data-year="2026" style="display:none">
+    <h2 style="text-align:center">Year 2026</h2>
+    <div class="months-grid" id="monthsGrid2026"></div>
+  </div>
+</div>
+
+<!-- Settings Modal -->
+<div class="modal" id="settingsModal" aria-hidden="true">
+  <div class="modal-content" role="dialog" aria-modal="true">
+    <h3>Settings</h3>
+    <label>Hourly rate</label>
+    <input id="hourlyRate" type="number" min="0" step="0.01" />
+    <label>Currency</label>
+    <select id="currency"><option value="$">Dollar ($)</option><option value="€">Euro (€)</option></select>
+    <label style="margin-top:10px">Dark mode</label>
+    <label class="switch"><input type="checkbox" id="darkToggle"><span class="slider"></span></label>
+    <div style="margin-top:10px"><button id="syncNow" class="btn ghost">☁️ Sync Now</button></div>
+    <div class="modal-actions"><button id="saveSettings" class="btn">Save</button><button id="closeSettings" class="btn ghost">Close</button></div>
+  </div>
+</div>
+
+<!-- Edit Day Modal -->
+<div class="modal" id="editModal" aria-hidden="true">
+  <div class="modal-content" role="dialog" aria-modal="true">
+    <h3 id="editTitle">Work details</h3>
+    <label>Start time</label><input id="startTime" type="time" />
+    <label>End time</label><input id="endTime" type="time" />
+    <label>Break (minutes)</label><input id="breakMins" type="number" min="0" step="5" value="0" />
+    <div id="workSummary" style="margin-top:8px;font-weight:700;color:var(--blue)"></div>
+    <div class="modal-actions">
+      <button id="saveDay" class="btn">Save</button>
+      <button id="offWork" class="btn ghost">Off Work</button>
+      <button id="cancelEdit" class="btn ghost">Cancel</button>
+    </div>
+  </div>
+</div>
+
+<!-- Tooltip & Toast -->
+<div id="tooltip" class="tooltip-bubble" role="tooltip" aria-hidden="true"></div>
+<div id="toast" class="toast dark" aria-hidden="true"><div class="icon">☁️</div><div class="text">Cloud synced just now</div></div>
+
+<script type="module">
+// --- Firebase config (embedded as requested) ---
+const firebaseConfig = {
+  apiKey: "AIzaSyCIjoEgoyxjsJVSyt1DVwX57hpI08J01ik",
+  authDomain: "hourscalc-951b5.firebaseapp.com",
+  projectId: "hourscalc-951b5",
+  storageBucket: "hourscalc-951b5.firebasestorage.app",
+  messagingSenderId: "260396305516",
+  appId: "1:260396305516:web:9e9bbc038f3fae5a31dc49",
+  measurementId: "G-EVKD3TGQYS"
+};
+
+// Import Firebase modules
+import { initializeApp } from "https://www.gstatic.com/firebasejs/10.14.0/firebase-app.js";
+import { getAuth, GoogleAuthProvider, signInWithPopup, signOut, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/10.14.0/firebase-auth.js";
+import { getFirestore, doc, getDoc, setDoc } from "https://www.gstatic.com/firebasejs/10.14.0/firebase-firestore.js";
+
+// Initialize Firebase
+let firebaseApp = null, auth = null, db = null;
+try {
+  if (firebaseConfig && firebaseConfig.apiKey) {
+    firebaseApp = initializeApp(firebaseConfig);
+    auth = getAuth(firebaseApp);
+    db = getFirestore(firebaseApp);
+    console.log('Firebase initialized');
+  } else {
+    console.log('Firebase config not provided — cloud features disabled.');
+  }
+} catch (e) {
+  console.error('Firebase init error', e);
+}
+
+// Lightweight Chart.js loader
+import Chart from "https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.min.js";
+
+// Keys & DOM refs
+const WORK_KEY='work_v15';
+const RATE_KEY='rate_v15';
+const CUR_KEY='cur_v15';
+const DARK_KEY='dark_v15';
+const monthsGrid2025 = document.getElementById('monthsGrid2025');
+const monthsGrid2026 = document.getElementById('monthsGrid2026');
+const settingsModal = document.getElementById('settingsModal');
+const editModal = document.getElementById('editModal');
+const hourlyRateInput = document.getElementById('hourlyRate');
+const currencySelect = document.getElementById('currency');
+const darkToggle = document.getElementById('darkToggle');
+const saveSettingsBtn = document.getElementById('saveSettings');
+const closeSettingsBtn = document.getElementById('closeSettings');
+const settingsBtn = document.getElementById('settingsBtn');
+const dashboardBtn = document.getElementById('dashboardBtn');
+const backBtn = document.getElementById('backBtn');
+const chartType = document.getElementById('chartType');
+const chartYear = document.getElementById('chartYear');
+const chartArea = document.getElementById('chartArea');
+const dashboard = document.getElementById('dashboard');
+const cal2025 = document.getElementById('cal2025');
+const cal2026 = document.getElementById('cal2026');
+const year2025Btn = document.getElementById('year2025Btn');
+const year2026Btn = document.getElementById('year2026Btn');
+const saveDayBtn = document.getElementById('saveDay');
+const offWorkBtn = document.getElementById('offWork');
+const cancelEditBtn = document.getElementById('cancelEdit');
+const startTime = document.getElementById('startTime');
+const endTime = document.getElementById('endTime');
+const breakMins = document.getElementById('breakMins');
+const workSummary = document.getElementById('workSummary');
+const editTitle = document.getElementById('editTitle');
+const tooltip = document.getElementById('tooltip');
+const toast = document.getElementById('toast');
+const loginBtn = document.getElementById('loginBtn');
+const avatarWrap = document.getElementById('avatarWrap');
+const avatar = document.getElementById('avatar');
+const syncNowBtn = document.getElementById('syncNow');
+
+let chart = null, activeDay = null, autoSaveInterval = null, lastSavedHash = null, dirty = false, currentUser = null;
+const provider = auth ? new GoogleAuthProvider() : null;
+
+// Helpers
+const daysInMonth = (m,y)=> new Date(y,m+1,0).getDate();
+const loadWork = ()=> { try{return JSON.parse(localStorage.getItem(WORK_KEY)||'{}')}catch(e){return{}}; };
+const saveWork = (obj)=>{ localStorage.setItem(WORK_KEY, JSON.stringify(obj)); markDirty(); };
+const loadSettings = ()=>{ hourlyRateInput.value = localStorage.getItem(RATE_KEY)||20; currencySelect.value = localStorage.getItem(CUR_KEY)||'$'; const dk = localStorage.getItem(DARK_KEY) === 'true'; darkToggle.checked = dk; document.body.classList.toggle('dark', dk); };
+const saveSettings = ()=>{ localStorage.setItem(RATE_KEY, hourlyRateInput.value||20); localStorage.setItem(CUR_KEY, currencySelect.value||'$'); localStorage.setItem(DARK_KEY, darkToggle.checked?'true':'false'); document.body.classList.toggle('dark', darkToggle.checked); closeModal(settingsModal); renderChart(); markDirty(); };
+
+// Modals
+const openModal = (m)=>{ m.classList.add('show'); m.setAttribute('aria-hidden','false'); };
+const closeModal = (m)=>{ m.classList.remove('show'); m.setAttribute('aria-hidden','true'); };
+[settingsModal, editModal].forEach(mod=>mod.addEventListener('click', ev=>{ if(ev.target===mod) closeModal(mod); }));
+window.addEventListener('keydown', e=>{ if(e.key==='Escape'){ closeModal(settingsModal); closeModal(editModal); } });
+
+// Build calendar
+function buildYear(year, container){ container.innerHTML=''; for(let m=0;m<12;m++){ const month=document.createElement('div'); month.className='month'; const header=document.createElement('div'); header.className='month-header'; header.textContent=`${new Date(year,m).toLocaleString(undefined,{month:'long'})} ${year}`; header.dataset.month=m; header.dataset.year=year; const calendar=document.createElement('div'); calendar.className='calendar'; const weekdays=document.createElement('div'); weekdays.className='weekdays'; ['Mon','Tue','Wed','Thu','Fri','Sat','Sun'].forEach(w=>{const el=document.createElement('div');el.textContent=w;weekdays.appendChild(el)}); const days=document.createElement('div'); days.className='days'; const first=new Date(year,m,1); let start= first.getDay()===0?6:first.getDay()-1; for(let i=0;i<start;i++){ const empty=document.createElement('div'); empty.className='day empty'; days.appendChild(empty); } const totalDays=daysInMonth(m,year); for(let d=1;d<=totalDays;d++){ const day=document.createElement('div'); day.className='day'; day.textContent=d; day.dataset.day=d; day.dataset.month=m; day.dataset.year=year; days.appendChild(day); } calendar.appendChild(weekdays); calendar.appendChild(days); const total=document.createElement('div'); total.className='total'; total.textContent='Month Total: 0.00 h'; const summary=document.createElement('div'); summary.className='summary-line'; summary.style.display='none'; month.appendChild(header); month.appendChild(calendar); month.appendChild(total); month.appendChild(summary); container.appendChild(month); } }
+buildYear(2025, monthsGrid2025); buildYear(2026, monthsGrid2026);
+
+// Update totals & visuals
+function updateTotals(){ const data=loadWork(); document.querySelectorAll('.month').forEach(month=>{ const days=month.querySelectorAll('.day'); let total=0, workedDays=0, offDays=0; days.forEach(d=>{ if(d.classList.contains('empty')) return; const key=`${d.dataset.year}-${d.dataset.month}-${d.dataset.day}`; const entry=data[key]; d.classList.remove('work-green','work-blue','work-softred','off','today'); if(entry){ if(entry.off){ d.classList.add('off'); offDays++; } else { const h=parseFloat(entry.hours)||0; if(h>=8) d.classList.add('work-green'); else if(h>0) d.classList.add('work-blue'); else d.classList.add('work-softred'); if(h>0){ workedDays++; total+=h; } } } else d.classList.add('work-softred'); }); const totalNode=month.querySelector('.total'); totalNode.textContent=`Month Total: ${total.toFixed(2)} h`; const summary=month.querySelector('.summary-line'); if(month.querySelector('.calendar').classList.contains('open')){ summary.style.display='block'; summary.textContent=`✅ You worked ${workedDays} days and took ${offDays} days off this month.`; } else summary.style.display='none'; }); }
+
+// Day click / edit
+document.body.addEventListener('click', ev=>{ const t=ev.target; if(t.classList.contains('month-header')){ const cal=t.nextElementSibling; cal.classList.toggle('open'); updateTotals(); if(cal.classList.contains('open')) t.scrollIntoView({behavior:'smooth',block:'center'}); return; } if(t.classList.contains('day') && !t.classList.contains('empty')){ activeDay=t; const key=`${t.dataset.year}-${t.dataset.month}-${t.dataset.day}`; const data=loadWork()[key]||{}; startTime.value=data.start||''; endTime.value=data.end||''; breakMins.value=data.break||0; workSummary.textContent=data.off? 'Day Off' : (data.hours? `Worked ${data.hours} h (${data.start}–${data.end}, break ${data.break}m)`:''); editTitle.textContent=`Work details for ${t.dataset.day}/${+t.dataset.month+1}/${t.dataset.year}`; openModal(editModal); } });
+
+// Calculate hours
+function calculateHours(){ if(!startTime.value||!endTime.value) return null; const [sh,sm]=startTime.value.split(':').map(Number); const [eh,em]=endTime.value.split(':').map(Number); let diff=(eh*60+em)-(sh*60+sm)-(parseFloat(breakMins.value)||0); if(diff<0) diff+=24*60; const hrs=+(diff/60).toFixed(2); workSummary.textContent=`Worked ${hrs} h (${startTime.value}–${endTime.value}, break ${breakMins.value}m)`; return hrs; }
+[startTime,endTime,breakMins].forEach(el=>el.addEventListener('input',calculateHours));
+
+// Save / off work
+saveDayBtn.addEventListener('click', ()=>{ if(!activeDay) return; const hrs=calculateHours()||0; const key=`${activeDay.dataset.year}-${activeDay.dataset.month}-${activeDay.dataset.day}`; const all=loadWork(); all[key]={ start:startTime.value, end:endTime.value, break:breakMins.value, hours:hrs, off:false }; saveWork(all); closeModal(editModal); updateTotals(); });
+offWorkBtn.addEventListener('click', ()=>{ if(!activeDay) return; const key=`${activeDay.dataset.year}-${activeDay.dataset.month}-${activeDay.dataset.day}`; const all=loadWork(); all[key]={ off:true }; saveWork(all); closeModal(editModal); updateTotals(); });
+cancelEditBtn.addEventListener('click', ()=>closeModal(editModal));
+
+// Tooltip
+let tooltipTimeout=null;
+function showTooltipForDay(dayEl){ const key=`${dayEl.dataset.year}-${dayEl.dataset.month}-${dayEl.dataset.day}`; const data=loadWork()[key]; if(!data) return; let html=''; if(data.off) html=`<div style="font-weight:700">Day Off</div>`; else{ const h=parseFloat(data.hours)||0; html=`<div style="font-weight:700">Worked ${h} h</div><div>${data.start||''} – ${data.end||''}</div><div>Break: ${data.break||0} m</div>`; } tooltip.innerHTML=html; const rect=dayEl.getBoundingClientRect(); const below=rect.top<120; tooltip.style.left=Math.max(8,rect.left+(rect.width/2)-(tooltip.offsetWidth/2))+'px'; if(below) tooltip.style.top=(rect.bottom+8+window.scrollY)+'px'; else tooltip.style.top=(rect.top-tooltip.offsetHeight-10+window.scrollY)+'px'; tooltip.classList.add('show'); tooltip.setAttribute('aria-hidden','false'); }
+document.body.addEventListener('mouseover', ev=>{ const t=ev.target; if(t.classList && t.classList.contains('day') && !t.classList.contains('empty')){ const data=loadWork()[`${t.dataset.year}-${t.dataset.month}-${t.dataset.day}`]; if(!data) return; tooltipTimeout=setTimeout(()=>showTooltipForDay(t),120); } });
+document.body.addEventListener('mouseout', ev=>{ if(tooltipTimeout){ clearTimeout(tooltipTimeout); tooltipTimeout=null;} const t=ev.target; if(t.classList && t.classList.contains('day') && !t.classList.contains('empty')) hideTooltip(); });
+
+// Charts & aggregation
+function aggregateForYear(year){ const data=loadWork(); const hours=Array(12).fill(0); const workedDays=Array(12).fill(0); const offDays=Array(12).fill(0); for(const k in data){ const [yy,mm,dd]=k.split('-').map(Number); if(yy===year){ const entry=data[k]; if(entry&&entry.off) offDays[mm]++; else{ const h=parseFloat(entry&&entry.hours)||0; if(h>0){ workedDays[mm]++; hours[mm]+=h; } } } } return {hours,workedDays,offDays}; }
+function getColors(isDark){ if(!isDark) return {worked:'rgba(0,120,212,0.85)',off:'rgba(255,59,48,0.95)',earned:'rgba(0,120,212,0.7)',grid:'rgba(0,0,0,0.08)',font:'#111'}; else return {worked:'rgba(0,200,255,0.95)',off:'rgba(255,90,80,0.95)',earned:'rgba(0,200,255,0.7)',grid:'rgba(255,255,255,0.06)',font:'#fff'}; }
+function renderChart(){ const year=+chartYear.value; const type=chartType.value; const ag=aggregateForYear(year); const rate=parseFloat(localStorage.getItem(RATE_KEY)||20); const cur=localStorage.getItem(CUR_KEY)||'$'; const labels=Array.from({length:12},(_,i)=>new Date(2000,i).toLocaleString(undefined,{month:'short'})); const isDark=document.body.classList.contains('dark'); const colors=getColors(isDark); if(chart) chart.destroy(); const ctx=document.getElementById('chartArea').getContext('2d'); if(type==='hours'){ chart=new Chart(ctx,{type:'bar',data:{labels,datasets:[{label:'Hours',data:ag.hours,backgroundColor:colors.earned,borderColor:colors.worked,borderWidth:1,borderRadius:6}]},options:{animation:{duration:800,easing:'easeOutQuart'},plugins:{legend:{display:false}},scales:{x:{grid:{display:false},ticks:{color:colors.font}},y:{grid:{color:colors.grid},ticks:{color:colors.font,beginAtZero:true}}}}}); } else if(type==='days'){ chart=new Chart(ctx,{type:'bar',data:{labels,datasets:[{label:'Worked',data:ag.workedDays,backgroundColor:colors.worked,borderRadius:6},{label:'Off',data:ag.offDays,backgroundColor:colors.off,borderRadius:6}]},options:{animation:{duration:800,easing:'easeOutQuart'},plugins:{legend:{position:'top'}},scales:{x:{stacked:true,ticks:{color:colors.font}},y:{stacked:true,grid:{color:colors.grid},ticks:{color:colors.font}}}}}); } else { const earnings=ag.hours.map(h=>+(h*rate).toFixed(2)); chart=new Chart(ctx,{type:'bar',data:{labels,datasets:[{label:`Earnings (${cur})`,data:earnings,backgroundColor:colors.earned,borderRadius:6}]},options:{animation:{duration:800,easing:'easeOutQuart'},plugins:{legend:{display:false}},scales:{x:{grid:{display:false},ticks:{color:colors.font}},y:{grid:{color:colors.grid},ticks:{color:colors.font}}}}}); } }
+
+// Navigation wiring
+dashboardBtn.addEventListener('click',()=>{ dashboard.style.display='block'; cal2025.style.display='none'; cal2026.style.display='none'; document.querySelectorAll('.ribbon button').forEach(b=>b.classList.remove('active')); dashboardBtn.classList.add('active'); renderChart(); });
+backBtn.addEventListener('click',()=>{ dashboard.style.display='none'; cal2025.style.display='block'; cal2026.style.display='none'; document.querySelectorAll('.ribbon button').forEach(b=>b.classList.remove('active')); year2025Btn.classList.add('active'); });
+chartType.addEventListener('change',renderChart);
+chartYear.addEventListener('change',renderChart);
+year2025Btn.addEventListener('click',()=>{ dashboard.style.display='none'; cal2025.style.display='block'; cal2026.style.display='none'; document.querySelectorAll('.ribbon button').forEach(b=>b.classList.remove('active')); year2025Btn.classList.add('active'); });
+year2026Btn.addEventListener('click',()=>{ dashboard.style.display='none'; cal2025.style.display='none'; cal2026.style.display='block'; document.querySelectorAll('.ribbon button').forEach(b=>b.classList.remove('active')); year2026Btn.classList.add('active'); });
+
+// Open today
+function openToday(){ const today=new Date(); const y=today.getFullYear(); const m=today.getMonth(); const d=today.getDate(); const grid=(y===2026)?monthsGrid2026:monthsGrid2025; const months=grid.children; document.querySelectorAll('.calendar').forEach(c=>c.classList.remove('open')); if(months[m]){ const cal=months[m].querySelector('.calendar'); cal.classList.add('open'); cal.querySelectorAll('.day').forEach(node=>{ if(!node.classList.contains('empty') && Number(node.textContent)===d){ node.classList.add('today'); node.scrollIntoView({behavior:'smooth',block:'center'}); } else node.classList.remove('today'); }); } }
+
+// Dirty flag & hashing
+const hashData = (o)=>{ try{return JSON.stringify(o)}catch(e){return ''} };
+function markDirty(){ dirty=true; }
+function clearDirty(){ dirty=false; lastSavedHash=hashData(loadWork()); }
+
+// Toast helper
+let toastTimer=null;
+function showToast(message, variant='dark'){ toast.querySelector('.text').textContent=message; toast.className='toast '+variant; toast.classList.add('show'); if(toastTimer) clearTimeout(toastTimer); toastTimer=setTimeout(()=>{ toast.classList.remove('show'); toastTimer=null; },2500); }
+
+// Cloud sync
+async function cloudSaveIfNeeded(){ if(!auth||!currentUser) return; const data=loadWork(); const h=hashData(data); if(!dirty && lastSavedHash===h) return; try{ await setDoc(doc(db,'users',currentUser.uid),{calendar:data},{merge:true}); clearDirty(); console.log('✅ Cloud saved'); showToast('☁️ Cloud synced just now','dark'); }catch(e){console.error('Cloud save failed',e);} }
+async function cloudLoadOnLogin(uid){ if(!db) return; try{ const snap=await getDoc(doc(db,'users',uid)); if(snap.exists()){ const cloud=snap.data().calendar||{}; const local=loadWork(); const merged=Object.assign({},cloud,local); localStorage.setItem(WORK_KEY,JSON.stringify(merged)); console.log('✅ Loaded cloud data (merged)'); } else console.log('No cloud data for user'); updateTotals(); }catch(e){console.error('Cloud load failed',e);} }
+
+// Auth wiring
+if(auth){
+  onAuthStateChanged(auth, async (user)=>{
+    if(user){
+      currentUser=user;
+      avatarWrap.style.display='inline-block';
+      loginBtn.style.display='none';
+      avatar.innerHTML=`<img src="${user.photoURL||''}" alt="${user.displayName||'User'}">`;
+      avatar.title=`${user.displayName||''}\n${user.email||''}`;
+      await cloudLoadOnLogin(user.uid);
+      clearInterval(autoSaveInterval); clearDirty();
+      autoSaveInterval=setInterval(cloudSaveIfNeeded,30000);
+      showToast(`✅ Logged in as ${user.displayName||user.email}`,'light');
+    } else {
+      currentUser=null; avatarWrap.style.display='none'; loginBtn.style.display='inline-block'; clearInterval(autoSaveInterval);
+    }
+  });
+
+  loginBtn.addEventListener('click', async ()=>{
+    try{ await signInWithPopup(auth,provider); }catch(e){console.error('Sign-in failed',e); alert('Sign-in failed. See console.');}
+  });
+
+  avatar.addEventListener('click', async ()=>{
+    if(!currentUser) return;
+    const ok=confirm('Sign out of your Google account?');
+    if(!ok) return;
+    try{ await signOut(auth); avatarWrap.style.display='none'; loginBtn.style.display='inline-block'; showToast('Signed out','dark'); }catch(e){console.error('Sign-out failed',e);}
+  });
+
+  syncNowBtn.addEventListener('click', async ()=>{ if(!currentUser){ alert('Please sign in first'); return; } await cloudSaveIfNeeded(); });
+} else {
+  loginBtn.style.display='none'; avatarWrap.style.display='none'; syncNowBtn.style.display='none'; console.log('Auth not initialized: Firebase config missing.');
+}
+
+// Initial load
+loadSettings();
+updateTotals();
+openToday();
+showToast('✅ App Ready','dark');
+
+// Settings wiring
+settingsBtn.addEventListener('click',()=>openModal(settingsModal));
+saveSettingsBtn.addEventListener('click',saveSettings);
+closeSettingsBtn.addEventListener('click',()=>closeModal(settingsModal));
+darkToggle.addEventListener('change',()=>{ document.body.classList.toggle('dark',darkToggle.checked); renderChart(); markDirty(); });
+
+// Expose helpers for debug
+window._updateTotals=updateTotals;
+window._renderChart=renderChart;
+
+</script>
+</body>
+</html>
